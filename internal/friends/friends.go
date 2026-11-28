@@ -726,13 +726,20 @@ func (s *Service) ListOutgoing(ctx context.Context, clerkID string) ([]RequestDT
 	return s.repo.ListOutgoing(ctx, clerkID)
 }
 
+// browseLimit is how many people the blank-query Search tab lists. It was
+// 20 — the newest 20 signups only — so anyone who joined earlier (the
+// site's first users included) never showed up there for a new account,
+// not even for their own friends. 100 covers everyone on a small site;
+// typing still searches the whole table.
+const browseLimit = 100
+
 // Search falls back to RecentUsers (most recently joined, excluding the
 // caller) for a blank query — the frontend's Search tab calls this
 // unconditionally, blank query included, so people always see *something*
 // there rather than an empty state before they've typed anything.
 func (s *Service) Search(ctx context.Context, callerID, query string) ([]SearchResultDTO, error) {
 	if query == "" {
-		return s.repo.RecentUsers(ctx, callerID, 20)
+		return s.repo.RecentUsers(ctx, callerID, browseLimit)
 	}
 	return s.repo.SearchUsers(ctx, callerID, query, 20)
 }

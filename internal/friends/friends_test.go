@@ -1035,7 +1035,7 @@ func TestServiceSearchBlankQueryUsesRecentUsers(t *testing.T) {
 	svc, mock, _ := newMockService(t)
 
 	mock.ExpectQuery(regexp.QuoteMeta(recentUsersSQL)).
-		WithArgs("user_a", 20).
+		WithArgs("user_a", browseLimit).
 		WillReturnRows(pgxmock.NewRows([]string{"clerk_id", "display_name", "profile_image_url", "is_friend", "requester_id"}))
 
 	if _, err := svc.Search(context.Background(), "user_a", ""); err != nil {
