@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"lumo-user-svc/internal/admin"
 	"lumo-user-svc/internal/aiassistant"
 	"lumo-user-svc/internal/clerkwebhook"
 	"lumo-user-svc/internal/config"
@@ -35,9 +36,11 @@ import (
 )
 
 // userScopedPaths mirrors SecurityConfig.USER_SCOPED_PATHS exactly — plus
+// "/admin" (the site owner's users dashboard, internal/admin — my-app
+// checks the admin before calling it) and
 // "/watching", a new-feature addition with no Java original (see friends'
 // own package doc comment for the precedent) and "/watch-progress".
-var userScopedPaths = []string{"/user/me", "/watchlist", "/last-viewed", "/friends", "/likes", "/playlists", "/watching", "/watch-progress", "/ai-assistant"}
+var userScopedPaths = []string{"/user/me", "/watchlist", "/last-viewed", "/friends", "/likes", "/playlists", "/watching", "/watch-progress", "/ai-assistant", "/admin"}
 
 // internalPaths mirrors SecurityConfig.INTERNAL_PATHS exactly.
 var internalPaths = []string{"/internal"}
@@ -109,6 +112,7 @@ func main() {
 	aiassistant.NewHandlers(aiAssistantSvc).Register(mux)
 	clerkwebhook.NewHandlers(cfg.ClerkWebhookSecret, clerkWebhookSvc).Register(mux)
 	heartbeat.Register(mux)
+	admin.New(pool).Register(mux)
 
 	// db-keepalive is separate from StartKeepAlivePing's twice-daily
 	// in-process ticker above: that ticker only fires while this instance is
