@@ -41,6 +41,21 @@ func (d ClerkUserData) FullName() string {
 	return strings.TrimSpace(first + " " + last)
 }
 
+// DisplayName is what the site shows for the user: the full name, or — for
+// someone who signed up with only an email and password (Clerk doesn't ask
+// for a name) — the part of the primary email before "@", so they never
+// appear as a nameless "?". "" only when there's neither.
+func (d ClerkUserData) DisplayName() string {
+	if name := d.FullName(); name != "" {
+		return name
+	}
+	email := strings.TrimSpace(d.PrimaryEmail())
+	if at := strings.IndexByte(email, '@'); at > 0 {
+		return email[:at]
+	}
+	return ""
+}
+
 // ClerkWebhookEvent mirrors dtos.clerk.ClerkWebhookEvent.
 type ClerkWebhookEvent struct {
 	Type string        `json:"type"`

@@ -69,7 +69,7 @@ func (s *Service) upsertUser(ctx context.Context, data ClerkUserData) error {
 	// column is NOT NULL, so that case would fail the INSERT/UPDATE there;
 	// here it's simply stored as an empty string rather than rejected,
 	// since Clerk always supplies an email for a real account in practice.
-	displayName := data.FullName()
+	displayName := data.DisplayName()
 	user.Email = data.PrimaryEmail()
 	user.DisplayName = &displayName
 	user.ProfileImageURL = &data.ImageURL

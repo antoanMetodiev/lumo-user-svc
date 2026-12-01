@@ -90,3 +90,26 @@ func TestFullNameTrimsWhitespace(t *testing.T) {
 		t.Fatalf("FullName() = %q, want %q", got, "Ada Lovelace")
 	}
 }
+
+func TestDisplayNamePrefersFullName(t *testing.T) {
+	d := ClerkUserData{FirstName: "Ivan", LastName: "Petrov", EmailAddresses: []ClerkEmailAddress{{EmailAddress: "x@example.com"}}}
+	if got := d.DisplayName(); got != "Ivan Petrov" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestDisplayNameFallsBackToEmailLocalPart(t *testing.T) {
+	d := ClerkUserData{FirstName: "  ", EmailAddresses: []ClerkEmailAddress{{EmailAddress: " annabel_789@abv.bg "}}}
+	if got := d.DisplayName(); got != "annabel_789" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestDisplayNameEmptyWithoutNameOrEmail(t *testing.T) {
+	if got := (ClerkUserData{}).DisplayName(); got != "" {
+		t.Fatalf("got %q", got)
+	}
+	if got := (ClerkUserData{EmailAddresses: []ClerkEmailAddress{{EmailAddress: "@nolocal"}}}).DisplayName(); got != "" {
+		t.Fatalf("got %q", got)
+	}
+}
