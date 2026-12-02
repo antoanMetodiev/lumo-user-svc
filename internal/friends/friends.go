@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"lumo-user-svc/internal/dbx"
+	"lumo-user-svc/internal/errtrack"
 	"lumo-user-svc/internal/users"
 )
 
@@ -487,6 +488,7 @@ func (s *Service) notifyAsync(ctx context.Context, targetClerkID, notifType, eve
 		defer func() {
 			if rec := recover(); rec != nil {
 				log.Printf("friends: notifyAsync panic: %v", rec)
+				errtrack.ReportPanic("friends", rec)
 			}
 		}()
 		if err := s.repo.InsertNotification(detached, targetClerkID, notifType, actorID); err != nil {
@@ -511,6 +513,7 @@ func (s *Service) pushAsync(ctx context.Context, targetClerkID, eventType string
 		defer func() {
 			if rec := recover(); rec != nil {
 				log.Printf("friends: pushAsync panic: %v", rec)
+				errtrack.ReportPanic("friends", rec)
 			}
 		}()
 		s.notifier.Notify(detached, targetClerkID, eventType, fr)
@@ -529,6 +532,7 @@ func (s *Service) clearRequestNotification(ctx context.Context, addresseeID, req
 		defer func() {
 			if rec := recover(); rec != nil {
 				log.Printf("friends: clearRequestNotification panic: %v", rec)
+				errtrack.ReportPanic("friends", rec)
 			}
 		}()
 		if err := s.repo.DeleteNotification(detached, addresseeID, NotificationFriendRequest, requesterID); err != nil {

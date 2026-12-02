@@ -21,6 +21,7 @@ import (
 	"lumo-user-svc/internal/config"
 	"lumo-user-svc/internal/cors"
 	"lumo-user-svc/internal/dbx"
+	"lumo-user-svc/internal/errtrack"
 	"lumo-user-svc/internal/friends"
 	"lumo-user-svc/internal/gatewayauth"
 	"lumo-user-svc/internal/heartbeat"
@@ -47,6 +48,7 @@ var internalPaths = []string{"/internal"}
 
 func main() {
 	cfg := config.Load()
+	defer errtrack.Init("lumo-user-svc")()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -155,7 +157,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
-		Handler:      handler,
+		Handler:      errtrack.Middleware(handler),
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  120 * time.Second,
