@@ -69,6 +69,9 @@ func main() {
 	defer shutdownMetrics(context.Background())
 
 	usersRepo := users.NewRepository(pool)
+	if err := usersRepo.WidenTextColumns(ctx); err != nil {
+		log.Printf("users: widening text columns failed (long Clerk image URLs will still fail): %v", err)
+	}
 	usersSvc := users.NewService(usersRepo)
 
 	watchlistRepo := watchlist.NewRepository(pool)

@@ -20,6 +20,35 @@ func NewRepository(pool dbx.Querier) *Repository {
 	return &Repository{pool: pool}
 }
 
+// WidenTextColumnsSQL turns the users table's varchar(255) text columns
+// (Hibernate's default from the Java days) into text. Clerk's profile image
+// URLs can be longer than 255 characters, and the "user.updated" webhook
+// failed with "value too long for type character varying(255)" (2026-12-03).
+// varchar -> text needs no table rewrite; it runs only while a column is
+// still varchar, and gives up after 5s instead of waiting on a lock.
+const WidenTextColumnsSQL = `
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+DO $$
+BEGIN
+	IF EXISTS (SELECT 1 FROM information_schema.columns
+	           WHERE table_schema = current_schema() AND table_name = 'users'
+	             AND column_name IN ('email', 'display_name', 'profile_image_url')
+	             AND data_type = 'character varying') THEN
+		ALTER TABLE users
+			ALTER COLUMN email TYPE text,
+			ALTER COLUMN display_name TYPE text,
+			ALTER COLUMN profile_image_url TYPE text;
+	END IF;
+END $$;
+COMMIT;`
+
+// WidenTextColumns runs WidenTextColumnsSQL.
+func (r *Repository) WidenTextColumns(ctx context.Context) error {
+	_, err := r.pool.Exec(ctx, WidenTextColumnsSQL)
+	return err
+}
+
 const userColumns = "clerk_id, email, display_name, profile_image_url, subscription_type, created_at, updated_at"
 
 func scanUser(row pgx.CollectableRow) (models.User, error) {
