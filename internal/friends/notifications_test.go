@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pashagolub/pgxmock/v4"
 )
 
@@ -80,6 +81,49 @@ func TestRepositoryConsumeNotificationsPopulated(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].ID != id || got[0].Type != NotificationFriendRequest || got[0].ActorID != "user_b" {
 		t.Fatalf("unexpected result: %+v", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+const readNotificationsSQL = "SELECT n.id, n.type, n.actor_id, u.display_name, u.profile_image_url, n.created_at FROM notifications n LEFT JOIN users u ON u.clerk_id = n.actor_id WHERE n.clerk_id = $1 ORDER BY n.created_at DESC"
+
+// On the read-only replica (Render backup) the DELETE is refused: the tray
+// still shows the notifications, without clearing them.
+func TestRepositoryConsumeNotificationsOnReadOnlyReplica(t *testing.T) {
+	repo, mock := newMockRepo(t)
+	id := uuid.New()
+
+	mock.ExpectQuery(regexp.QuoteMeta(consumeNotificationsSQL)).
+		WithArgs("user_a").
+		WillReturnError(&pgconn.PgError{Code: "25006", Message: "cannot execute DELETE in a read-only transaction"})
+	mock.ExpectQuery(regexp.QuoteMeta(readNotificationsSQL)).
+		WithArgs("user_a").
+		WillReturnRows(pgxmock.NewRows([]string{"id", "type", "actor_id", "display_name", "profile_image_url", "created_at"}).
+			AddRow(id, NotificationFriendRequest, "user_b", (*string)(nil), (*string)(nil), time.Now()))
+
+	got, err := repo.ConsumeNotifications(context.Background(), "user_a")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != id {
+		t.Fatalf("unexpected result: %+v", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+// Any other database error is not hidden behind the read-only path.
+func TestRepositoryConsumeNotificationsOtherErrorPropagates(t *testing.T) {
+	repo, mock := newMockRepo(t)
+	boom := &pgconn.PgError{Code: "57014", Message: "canceling statement due to statement timeout"}
+
+	mock.ExpectQuery(regexp.QuoteMeta(consumeNotificationsSQL)).WithArgs("user_a").WillReturnError(boom)
+
+	if _, err := repo.ConsumeNotifications(context.Background(), "user_a"); !errors.Is(err, boom) {
+		t.Fatalf("expected the query error, got %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("unmet expectations: %v", err)

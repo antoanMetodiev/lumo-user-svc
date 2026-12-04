@@ -2,10 +2,12 @@ package friends
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
@@ -69,16 +71,38 @@ func (r *Repository) DeleteNotification(ctx context.Context, clerkID, notifType,
 // It also desynced the bell, whose count comes from CountNotifications and
 // counts rows without joining anything: the badge said 3, opening the tray
 // showed 2, and the third was gone for good.
+//
+// On the read-only Aiven replica (the Render backup since Phase 5, see
+// oracle-migration.md) the DELETE is refused (SQLSTATE 25006); the tray then
+// just shows the notifications and they are cleared once Oracle is back.
 func (r *Repository) ConsumeNotifications(ctx context.Context, clerkID string) ([]NotificationDTO, error) {
-	rows, err := r.pool.Query(ctx, `
+	out, err := r.queryNotifications(ctx, `
 		WITH deleted AS (
 			DELETE FROM notifications WHERE clerk_id = $1 RETURNING id, type, actor_id, created_at
 		)
 		SELECT d.id, d.type, d.actor_id, u.display_name, u.profile_image_url, d.created_at
 		FROM deleted d
 		LEFT JOIN users u ON u.clerk_id = d.actor_id
-		ORDER BY d.created_at DESC`,
-		clerkID)
+		ORDER BY d.created_at DESC`, clerkID)
+	if isReadOnly(err) {
+		out, err = r.queryNotifications(ctx, `
+			SELECT n.id, n.type, n.actor_id, u.display_name, u.profile_image_url, n.created_at
+			FROM notifications n
+			LEFT JOIN users u ON u.clerk_id = n.actor_id
+			WHERE n.clerk_id = $1
+			ORDER BY n.created_at DESC`, clerkID)
+	}
+	return out, err
+}
+
+// isReadOnly: the database refused a write because it is a read-only replica.
+func isReadOnly(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "25006"
+}
+
+func (r *Repository) queryNotifications(ctx context.Context, sql, clerkID string) ([]NotificationDTO, error) {
+	rows, err := r.pool.Query(ctx, sql, clerkID)
 	if err != nil {
 		return nil, err
 	}
