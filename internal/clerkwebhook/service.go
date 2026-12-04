@@ -10,6 +10,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"lumo-user-svc/internal/models"
@@ -26,6 +27,10 @@ type userStore interface {
 type Service struct {
 	users userStore
 	sync  *PaymentsSync
+
+	// background tracks the detached payments calls (see deleteUser), so
+	// tests can wait for them.
+	background sync.WaitGroup
 }
 
 func NewService(users userStore, sync *PaymentsSync) *Service {
@@ -98,9 +103,21 @@ func (s *Service) deleteUser(ctx context.Context, clerkID string) error {
 	// might have a row even if this service's own one was somehow missing
 	// (or vice versa), and its delete is already a no-op for a clerkId it
 	// doesn't know about, so there's no need to gate this on the check above.
-	s.sync.DeleteSubscription(ctx, clerkID)
+	//
+	// Detached from the webhook response: Clerk (Svix) gives up after 15 s
+	// and retries, and with lumo-payments-svc dormant this call used to hold
+	// every user.deleted for the client's full 30 s timeout. WithoutCancel
+	// so the call isn't killed when the handler returns (ctx-cancel landmine).
+	s.background.Add(1)
+	go func() {
+		defer s.background.Done()
+		s.sync.DeleteSubscription(context.WithoutCancel(ctx), clerkID)
+	}()
 	return nil
 }
+
+// waitBackground blocks until every detached payments call has finished.
+func (s *Service) waitBackground() { s.background.Wait() }
 
 // PaymentsSync mirrors PaymentsSyncService: tells lumo-payments-svc — via
 // lumo-api-gateway, same as every other cross-service call in this system —

@@ -151,6 +151,7 @@ func TestHandleDispatchesUserDeletedToDelete(t *testing.T) {
 	if err := svc.Handle(context.Background(), ClerkWebhookEvent{Type: "user.deleted", Data: ClerkUserData{ID: "user_1"}}); err != nil {
 		t.Fatalf("Handle() error = %v", err)
 	}
+	svc.waitBackground()
 	if store.existsCalls != 1 || store.deleteCalls != 1 {
 		t.Fatalf("expected exists+delete to be called once each, got store = %+v", store)
 	}
@@ -304,6 +305,7 @@ func TestDeleteUserMissingRowIsNoOp(t *testing.T) {
 	if err := svc.Handle(context.Background(), ClerkWebhookEvent{Type: "user.deleted", Data: ClerkUserData{ID: "user_gone"}}); err != nil {
 		t.Fatalf("Handle() error = %v", err)
 	}
+	svc.waitBackground()
 	if store.deleteCalls != 0 {
 		t.Fatalf("expected DeleteByClerkID not to be called for a missing row, got %d calls", store.deleteCalls)
 	}
@@ -322,6 +324,7 @@ func TestDeleteUserExistingRowDeletesAndSyncs(t *testing.T) {
 	if err := svc.Handle(context.Background(), ClerkWebhookEvent{Type: "user.deleted", Data: ClerkUserData{ID: "user_1"}}); err != nil {
 		t.Fatalf("Handle() error = %v", err)
 	}
+	svc.waitBackground()
 	if store.deleteCalls != 1 || store.deletedID != "user_1" {
 		t.Fatalf("expected DeleteByClerkID to be called with %q, got calls=%d id=%q", "user_1", store.deleteCalls, store.deletedID)
 	}
@@ -339,6 +342,7 @@ func TestDeleteUserExistsErrorSkipsSyncEntirely(t *testing.T) {
 	svc := NewService(store, sync)
 
 	err := svc.Handle(context.Background(), ClerkWebhookEvent{Type: "user.deleted", Data: ClerkUserData{ID: "user_1"}})
+	svc.waitBackground()
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("Handle() error = %v, want %v", err, wantErr)
 	}
@@ -401,4 +405,34 @@ func TestDeleteSubscriptionToleratesUnreachableServer(t *testing.T) {
 
 	sync := NewPaymentsSync(server.URL, "secret")
 	sync.DeleteSubscription(context.Background(), "user_123") // must not panic
+}
+
+// TestDeleteUserDoesNotWaitForPayments: a slow (or dormant) lumo-payments-svc
+// must not hold the webhook response — Clerk gives up after 15 s and retries.
+func TestDeleteUserDoesNotWaitForPayments(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+
+	store := &fakeUserStore{
+		existsByClerkID: func(ctx context.Context, clerkID string) (bool, error) { return true, nil },
+	}
+	svc := NewService(store, NewPaymentsSync(server.URL, "secret"))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	started := time.Now()
+	if err := svc.Handle(ctx, ClerkWebhookEvent{Type: "user.deleted", Data: ClerkUserData{ID: "user_1"}}); err != nil {
+		t.Fatalf("Handle() error = %v", err)
+	}
+	cancel() // the handler has returned; the payments call must survive this
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("Handle() waited %v for lumo-payments-svc", elapsed)
+	}
+	if store.deleteCalls != 1 {
+		t.Fatalf("expected the local delete to happen before returning, got %d calls", store.deleteCalls)
+	}
 }
